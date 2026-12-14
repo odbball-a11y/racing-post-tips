@@ -1,0 +1,10 @@
+name: Check racecard access
+on: workflow_dispatch
+permissions: {}
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Report only the HTTP status
+        run: curl --max-time 30 --fail -sSL -o /dev/null -w '%{http_code}' https://www.racingpost.com/racecards/
