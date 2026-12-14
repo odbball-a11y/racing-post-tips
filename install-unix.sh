@@ -33,5 +33,5 @@ elif sys.platform.startswith('linux'):
 else:
     raise SystemExit('Unsupported OS')
 PY
-echo 'Installed for 08:17 local time. Running the first collection now.'
-.venv/bin/python daily.py
+echo 'Installed for 08:17 local time. Checking one race now.'
+.venv/bin/python daily.py --sample

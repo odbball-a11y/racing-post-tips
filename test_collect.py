@@ -57,3 +57,46 @@ class TestDaily(unittest.TestCase):
                 folder = launch.call_args.kwargs['cwd']
                 self.assertEqual(folder.parent.parent, Path(tmp)/'Downloads'/'Racing Post Tips')
                 self.assertTrue((folder/'run.log').is_file())
+
+
+class TestPacing(unittest.TestCase):
+    def test_pause_and_refusal(self):
+        from unittest.mock import Mock
+        from collect import Pace, delay_seconds
+        from argparse import ArgumentTypeError
+        page = Mock()
+        pace = Pace(page)
+        pace.pause(delay_seconds('30'))
+        self.assertEqual(page.wait_for_timeout.call_count, 30)
+        page.wait_for_timeout.assert_called_with(1000)
+        with self.assertRaises(ArgumentTypeError):
+            delay_seconds('2')
+        response = Mock(status=406, url='https://ads.example.com/')
+        response.request.resource_type = 'fetch'
+        pace.observe(response)
+        pace.check()
+        response.url = 'https://www.racingpost.com/example'
+        page.wait_for_timeout.side_effect = lambda ms: pace.observe(response)
+        with self.assertRaisesRegex(AccessError, '406'):
+            pace.pause(30)
+        self.assertEqual(page.wait_for_timeout.call_count, 31)
+
+    def test_no_more_cards_after_refusal(self):
+        from unittest.mock import patch, Mock
+        from collect import main, INDEX
+        import sys
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+        day = datetime.now(ZoneInfo('Europe/London')).date().isoformat()
+        first = INDEX + f'1/test/{day}/123'
+        second = INDEX + f'1/test/{day}/124'
+        with patch('collect.sync_playwright') as engine, \
+                patch.object(sys, 'argv', ['collect.py']), patch('collect.save') as save:
+            page = engine.return_value.__enter__.return_value.chromium.launch.return_value.new_page.return_value
+            page.goto.side_effect = [Mock(status=200, ok=True), Mock(status=406, ok=False)]
+            page.locator.return_value.count.return_value = 0
+            page.locator.return_value.evaluate_all.return_value = [[first,'12:00'], [second,'12:30']]
+            self.assertEqual(main(), 1)
+            self.assertEqual([c.args[0] for c in page.goto.call_args_list], [INDEX, first])
+            self.assertEqual(page.wait_for_timeout.call_count, 30)
+            self.assertIn('406', save.call_args.args[1][0]['issue'])

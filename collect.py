@@ -4,7 +4,6 @@ import csv
 import json
 import os
 import re
-import time
 from datetime import datetime
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -20,9 +19,43 @@ class AccessError(Exception):
     pass
 
 
+class Pace:
+    """Keep Playwright processing network events while pausing between actions."""
+    def __init__(self, page):
+        self.page = page
+        self.denied = None
+        page.on('response', self.observe)
+
+    def observe(self, response):
+        request = response.request
+        if (response.status in (403, 406, 429, 503)
+                and request.resource_type in ('xhr', 'fetch')
+                and urlsplit(response.url).hostname in ('www.racingpost.com', 'racingpost.com')
+                and self.denied is None):
+            self.denied = response.status
+
+    def check(self):
+        if self.denied:
+            raise AccessError(f'HTTP {self.denied} from Racing Post during page loading. Stopping without retry.')
+
+    def pause(self, seconds):
+        self.check()
+        print(f'Waiting {seconds}s', flush=True)
+        for _ in range(seconds):
+            self.page.wait_for_timeout(1000)
+            self.check()
+
+
+def delay_seconds(value):
+    seconds = int(value)
+    if seconds < 30:
+        raise argparse.ArgumentTypeError('Allow at least 30 seconds between racecards')
+    return seconds
+
+
 def visit(page, url):
     response = page.goto(url, wait_until='domcontentloaded', timeout=45000)
-    if response and response.status in (401, 403, 406, 429):
+    if response and response.status in (401, 403, 406, 429, 503):
         raise AccessError(f'HTTP {response.status} at {url}')
     if not response or not response.ok:
         raise ValueError(f'Could not load {url}')
@@ -157,6 +190,8 @@ def main():
     parser.add_argument('--headed', action='store_true')
     parser.add_argument('--sample', action='store_true', help='First race only')
     parser.add_argument('--html', type=Path, help='Inspect a saved racecard offline')
+    parser.add_argument('--delay', type=delay_seconds, default=os.getenv('RP_DELAY_SECONDS', '30'),
+                        help='Seconds to wait before each racecard (minimum and default 30)')
     args = parser.parse_args()
     day = datetime.now(ZoneInfo('Europe/London')).date().isoformat()
     folder = Path('reports' if args.sample or args.html else 'data')
@@ -166,6 +201,7 @@ def main():
         browser = pw.chromium.launch(headless=not args.headed, executable_path=os.getenv('RP_CHROMIUM'))
         page = browser.new_page(timezone_id='Europe/London', java_script_enabled=not args.html)
         page.set_default_timeout(6000)
+        pace = Pace(page)
         try:
             if args.html:
                 page.route('**/*', lambda route: route.abort())
@@ -185,13 +221,16 @@ def main():
                 print(race['time'], race['course'], flush=True)
                 try:
                     if not args.html:
-                        time.sleep(2)
+                        pace.pause(args.delay)
                         visit(page, race['url'])
                         doc = json.loads(page.locator('#__NEXT_DATA__').text_content())
                     counts = runner_counts(doc, race)
                     totals.extend(dict(race, horse=h, tip_count=c) for h,c in counts.items())
                     if any(counts.values()):
+                        if not args.html:
+                            pace.pause(5)
                         pairs = selections(page, counts)
+                        pace.check()
                         tips.extend(dict(race, tipster=n, horse=h, designation=label) for n,h,label in pairs)
                         errors = check(pairs, counts)
                         if errors:
@@ -201,6 +240,7 @@ def main():
                     if len(issues) == 1 and not args.html:
                         Path('reports').mkdir(exist_ok=True)
                         page.screenshot(path='reports/card.png')
+                pace.check()
         except (AccessError, Error, KeyError, TypeError, ValueError, IndexError) as exc:
             issues.append([race['race_id'], race['url'], str(exc)])
         finally:
