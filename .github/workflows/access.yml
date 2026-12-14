@@ -1,10 +1,23 @@
 name: Check racecard access
 on: workflow_dispatch
-permissions: {}
+permissions:
+  contents: read
 jobs:
   check:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 3
     steps:
-      - name: Report only the HTTP status
-        run: curl --max-time 30 --fail -sSL -o /dev/null -w '%{http_code}' https://www.racingpost.com/racecards/
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements.txt
+      - name: Check the first race without publishing any data
+        run: |
+          export RP_CHROMIUM=$(which google-chrome)
+          python collect.py --sample > "$RUNNER_TEMP/check.log" 2>&1 || {
+            grep -oE 'HTTP [0-9]{3}' "$RUNNER_TEMP/check.log" || echo 'Could not verify a complete sample'
+            exit 1
+          }
