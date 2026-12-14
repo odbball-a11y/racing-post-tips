@@ -27,12 +27,18 @@ class TestCards(unittest.TestCase):
             races = discover(page, '2026-12-14')
             self.assertEqual(len(races), 1)
             self.assertEqual(races[0]['time'], '13:00')
-            page.set_content("""<table><tr><th>Tipster</th><th>Selection</th></tr>
-            <tr><td>Sam</td><td>Blue</td></tr><tr><td>Sam</td><td>Blue</td></tr>
-            <tr><td>Jo</td><td>Blue</td></tr></table>""")
-            pairs = selections(page, {'Blue': 2})
-            self.assertEqual(pairs, [('Jo','Blue'), ('Sam','Blue')])
-            self.assertFalse(check(pairs, {'Blue': 2}))
+            page.set_content("""<button onclick="document.querySelector('section').hidden=false">Tips +</button>
+            <section hidden>Racing Post+ Tip SUBSCRIBE TO REVEAL
+            <div>10 Duce Bigalow: 2 tips<div>POSTDATA (nap), The Irish Sun (nb)</div>15/8</div>
+            <div>5 Land Of Punt: 1 tip<div>SPOTLIGHT</div>15/8</div>
+            <div>4 Knockbrack Rambler: 1 tip<div>RP RATINGS (IRE)</div>25/1</div>
+            VIEW MORE RACECOURSE TIPS</section>""")
+            counts = {'Duce Bigalow': 2, 'Land Of Punt': 1, 'Knockbrack Rambler': 1}
+            pairs = selections(page, counts)
+            self.assertEqual(pairs, sorted([
+                ('POSTDATA','Duce Bigalow','NAP'), ('The Irish Sun','Duce Bigalow','NB'),
+                ('SPOTLIGHT','Land Of Punt',''), ('RP RATINGS (IRE)','Knockbrack Rambler','')]))
+            self.assertFalse(check(pairs, counts))
             page.route('**/*', lambda r: r.fulfill(status=406, content_type='text/html', body='Unavailable'))
             with self.assertRaises(AccessError):
                 discover(page, '2026-12-14')

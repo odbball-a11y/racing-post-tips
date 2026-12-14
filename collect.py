@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo
 from playwright.sync_api import Error, sync_playwright
 
 INDEX = "https://www.racingpost.com/racecards/"
-FIELDS = ['date', 'course', 'time', 'race_id', 'tipster', 'horse', 'url']
+FIELDS = ['date', 'course', 'time', 'race_id', 'tipster', 'designation', 'horse', 'url']
 
 
 class AccessError(Exception):
@@ -96,60 +96,60 @@ def clean(text):
     return ' '.join(text.split())
 
 
-def selections(page, counts):
-    """Read explicitly labelled selections only. Never assign names from counts."""
-    tab = page.get_by_text(re.compile(r'^Tips(?:\s*\(\d+\))?$', re.I))
-    for element in tab.all():
-        if element.is_visible() and element.evaluate(
-                "e => !e.closest('a[href]') && !!e.closest('button,[role=tab],[role=button]')"):
-            element.click()
-            page.wait_for_timeout(900)
-            break
-    pairs = set()
-    for table in page.locator('table:visible').all():
-        rows = table.locator('tr').evaluate_all(
-            "rs => rs.map(r => Array.from(r.cells, c => c.innerText.trim()))")
-        if not rows:
-            continue
-        labels = [clean(x).lower() for x in rows[0]]
-        source = next((i for i,x in enumerate(labels) if x in ('tipster','tipsters','tipped by')), None)
-        horse = next((i for i,x in enumerate(labels) if x in ('selection','horse','runner')), None)
-        if source is None or horse is None:
-            continue
-        for row in rows[1:]:
-            if len(row) > max(source, horse):
-                pairs.update((clean(n), clean(row[horse])) for n in row[source].splitlines())
+def split_tipster(value):
+    match = re.search(r'\s*\(\s*(nap|nb)\s*\)$', value, re.I)
+    if match:
+        return value[:match.start()].strip(), match[1].upper()
+    return value.strip(), ''
 
-    name = '[data-testid*="TipsterName" i], [data-sentry-component="TipsterName"], [class*="tipsterName" i]'
-    for horse in counts:
-        if not counts[horse]:
+
+def parse_panel(text, counts):
+    """Read the visible horse headings and the comma-separated lines below them."""
+    if not counts:
+        return []
+    horses = {clean(h).casefold(): h for h in counts}
+    alternatives = '|'.join(re.escape(h) for h in sorted(horses, key=len, reverse=True))
+    header = re.compile(rf'(?<![a-z])({alternatives})\s*:\s*(\d+)\s*tips?\b', re.I)
+    text = re.split(r'view more racecourse tips', text, flags=re.I)[0]
+    text = re.sub(r'[ \t\xa0]+', ' ', text)
+    matches = list(header.finditer(text))
+    found = set()
+    for i, match in enumerate(matches):
+        horse = horses[match[1].casefold()]
+        stop = matches[i+1].start() if i+1 < len(matches) else len(text)
+        body = text[match.end():stop].strip()
+        body = re.split(r'(?<!\d)\d+\s*/\s*\d+|\b(?:EVS|SP|EVENS)\b', body, flags=re.I)[0]
+        body = re.sub(r'\s*\d+\s*$', '', body).strip()
+        body = re.sub(r'\s*,\s*', ', ', body)
+        body = re.sub(r'\s*\(\s*(nap|nb)\s*\)', r' (\1)', body, flags=re.I)
+        names = [clean(n) for n in body.split('\n')[0].split(',')]
+        if len(names) != int(match[2]):
             continue
-        link = page.locator('a[href*="/profile/horse/"]:visible').filter(
-            has_text=re.compile(r'^\s*' + re.escape(horse) + r'\s*$', re.I))
-        if not link.count():
-            continue
-        row = link.first.locator('xpath=ancestor::*[.//a[contains(@href,"/profile/horse/")] and '
-                                 '(.//button[contains(translate(.,"TIP","tip"),"tip")] or '
-                                 './/*[contains(@data-testid,"TipsterName")])][1]')
-        if not row.count():
-            continue
-        horses = set(clean(n).casefold() for n in row.locator('a[href*="/profile/horse/"]').all_inner_texts() if clean(n))
-        if horses != {horse.casefold()}:
-            continue
-        badge = row.get_by_role('button', name=re.compile(r'^\s*\d+\s*tips?$', re.I))
-        if badge.count():
-            badge.first.click()
-            page.wait_for_timeout(500)
-        pairs.update((clean(n), horse) for n in row.locator(name).all_inner_texts())
-        page.keyboard.press('Escape')
-    lookup = {h.casefold(): h for h in counts}
-    return sorted({(n, lookup[h.casefold()]) for n,h in pairs if h.casefold() in lookup
-                   and any(c.isalpha() for c in n) and not re.fullmatch(r'\d+\s*tips?', n, re.I)})
+        for raw in names:
+            name, label = split_tipster(raw)
+            if (0 < len(name) < 75 and any(c.isalpha() for c in name)
+                    and not re.search(r'subscribe|reveal|view more|place a bet', name, re.I)):
+                found.add((name, horse, label))
+    return sorted(found)
+
+
+def selections(page, counts):
+    tab = page.get_by_text(re.compile(r'^\s*Tips\s*\+?\s*$', re.I))
+    for element in tab.all():
+        if element.is_visible() and not element.evaluate("e => !!e.closest('a[href]')"):
+            element.click(timeout=4500)
+            break
+    for _ in range(20):
+        picks = parse_panel(page.locator('body').inner_text(), counts)
+        if picks and not check(picks, counts):
+            return picks
+        page.wait_for_timeout(350)
+    return picks
 
 
 def check(pairs, counts):
     return [f'{h}: {actual} names for {count} tips' for h,count in counts.items()
-            if (actual := sum(h == horse for _,horse in pairs)) != count]
+            if (actual := sum(h == horse for _,horse,_ in pairs)) != count]
 
 
 def main():
@@ -192,7 +192,7 @@ def main():
                     totals.extend(dict(race, horse=h, tip_count=c) for h,c in counts.items())
                     if any(counts.values()):
                         pairs = selections(page, counts)
-                        tips.extend(dict(race, tipster=n, horse=h) for n,h in pairs)
+                        tips.extend(dict(race, tipster=n, horse=h, designation=label) for n,h,label in pairs)
                         errors = check(pairs, counts)
                         if errors:
                             raise ValueError(' | '.join(errors))

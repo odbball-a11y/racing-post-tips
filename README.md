@@ -1,32 +1,32 @@
-# Racing Post daily selections
+# Racing Post daily tips
 
-The script reads public racecards using Playwright. The live tipster layout still needs verification. The supplied Naas HTML contained runner counts and no names. Treat the scraper as experimental until a live card matches.
+Collect public selections from the racecard Tips panel using Python and Playwright. The script writes local files. This public repository contains code and synthetic tests only. Keep your outputs private.
 
-## Run locally
+## Run from a private working directory
 
-Use Python 3.12 in this directory.
+Use Python 3.12 and a virtual environment. From the checkout run
 
     python -m pip install -r requirements.txt
     python -m playwright install chromium
     python -m unittest
     python collect.py --headed --sample
+    python collect.py
 
-Compare the first race in reports/ with the website. Run the full day with `python collect.py`. To inspect saved HTML offline, use `python collect.py --html "racecard.html"`. Offline mode blocks external requests and disables page scripts.
+The sample checks one race and writes to reports/. To examine a saved page without loading external resources, run `python collect.py --html "racecard.html"`. A saved page may only contain counts if the Tips tab was closed.
 
-## Daily schedule
+## Daily collection
 
-Place the workflow on the default branch of a private GitHub repository. Enable GitHub Actions and allow the workflow to write repository contents. Choose Actions → Daily Racing Post tips → Run workflow to test. The schedule requests 08:17 Europe/London each day. GitHub may delay runs. Change the cron line in .github/workflows/daily.yml to adjust the time.
+Run the script on a private machine or in a private scheduled task. For example, on a machine set to UK time, add this to crontab with your own paths.
 
-Alternatively, on a local machine set to UK time, use a daily Task Scheduler job or this crontab entry with your own absolute paths.
+    17 8 * * * cd /path/to/racing-post-tips && /path/to/venv/bin/python collect.py >> daily.log 2>&1
 
-    17 8 * * * cd /path/to/racing-post-tips && /path/to/python collect.py >> daily.log 2>&1
+The race date uses Europe/London. For Windows Task Scheduler use a daily trigger, the virtual environment's python.exe, argument collect.py and the checkout as the start directory. Use only where automated access is permitted. Access errors stop the run. No account cookies or subscription credentials are required or collected.
 
-## Files and troubleshooting
+## Output
 
-* data/races_YYYY-MM-DD.csv lists discovered races.
-* data/counts_YYYY-MM-DD.csv lists runners from cards read successfully. A failed day can have incomplete coverage. Null counts are treated as zero for validation.
-* data/tips_YYYY-MM-DD.csv records date, course, time, race ID, tipster, horse and source URL. A fresh file requires at least one selection, no race errors and matching counts for each horse. A failed rerun leaves an earlier successful tips file intact.
-* Failed runs return a nonzero status. See the collection-report artifact for issues, any partial selections and an available screenshot. Download within seven days. Keep diagnostics private.
-* Check that automated access is permitted for your use. An access denial stops collection. If the site only shows totals, names cannot be inferred. Inspect the visible Tips panel and update selections() to match it before relying on this archive.
+* data/races_YYYY-MM-DD.csv lists the races discovered.
+* data/counts_YYYY-MM-DD.csv records each runner from cards read successfully. Null counts are treated as zero.
+* data/tips_YYYY-MM-DD.csv contains one row per named selection with date, course, time, race ID, tipster, designation (NAP, NB or blank), horse and source URL.
+* reports/ contains issues, partial selections and an optional diagnostic screenshot. A nonzero exit means the run was incomplete. An earlier successful file from the same day can remain, so check the exit status and use a fresh directory per run.
 
-The test suite uses synthetic pages without contacting Racing Post. The archived CSV files are snapshots at collection time. Later changes and withdrawals may affect the published tips.
+Only public names are read. The scraper checks totals against the racecard before marking a file complete. The site may include withheld selections in its totals. Review partial files separately. A matching count cannot guarantee every name is correct. Tests simulate the panel and do not verify live access. Never publish the output directories or upload them as public Actions artifacts.
