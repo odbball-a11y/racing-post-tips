@@ -43,3 +43,17 @@ class TestCards(unittest.TestCase):
             with self.assertRaises(AccessError):
                 discover(page, '2026-12-14')
             browser.close()
+
+class TestDaily(unittest.TestCase):
+    def test_private_output(self):
+        import tempfile
+        from unittest.mock import patch
+        from pathlib import Path
+        import daily
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch.object(Path, 'home', return_value=Path(tmp)), patch.object(daily.subprocess, 'run') as launch:
+                launch.return_value.returncode = 1
+                self.assertEqual(daily.run(), 1)
+                folder = launch.call_args.kwargs['cwd']
+                self.assertEqual(folder.parent.parent, Path(tmp)/'Downloads'/'Racing Post Tips')
+                self.assertTrue((folder/'run.log').is_file())

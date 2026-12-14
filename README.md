@@ -2,6 +2,20 @@
 
 Collect public selections from the racecard Tips panel using Python and Playwright. The script writes local files. This public repository contains code and synthetic tests only. Keep your outputs private.
 
+## Install the private daily download
+
+Install Python 3.12, [download the code](https://github.com/odbball-a11y/racing-post-tips/archive/refs/heads/main.zip) and extract it to a permanent folder under your user account. Check that your use is permitted. GitHub runners returned HTTP 406 during testing. Run the installer on a computer with normal access to Racing Post.
+
+* **Windows** — Double-click Install-Windows.cmd in the extracted folder. It registers Racing Post Tips in Task Scheduler for your account. To stop, disable or delete that task.
+* **Mac** — Open Terminal in the extracted folder and run `sh install-unix.sh`. Allow access to Downloads if prompted. To stop, run `launchctl bootout gui/$(id -u)/local.racingpost.daily` and remove ~/Library/LaunchAgents/local.racingpost.daily.plist.
+* **Linux** — With cron and Python venv available, run `sh install-unix.sh` in the extracted folder. To stop, use `crontab -e` to remove the line ending in local.racingpost.daily.
+
+The installer sets up an isolated Python environment, Chromium, and a job at **08:17 computer local time**. It also runs once immediately. Leave the folder in place. Keep your computer awake and signed in for collection. Change the time in the scheduler or installation script as needed.
+
+Look under **Downloads → Racing Post Tips → date → time**. Each attempt has its own run.log. Check the first CSV against the Tips tab on a real card. An incomplete run can still contain useful selections under reports/. If access fails, check the log. No credentials or subscription details are used.
+
+GitHub Actions runs offline checks on push. Its optional access check discards results and only reports status. The local job runs independently and never pushes data to GitHub.
+
 ## Run from a private working directory
 
 Use Python 3.12 and a virtual environment. From the checkout run
@@ -13,14 +27,6 @@ Use Python 3.12 and a virtual environment. From the checkout run
     python collect.py
 
 The sample checks one race and writes to reports/. To examine a saved page without loading external resources, run `python collect.py --html "racecard.html"`. A saved page may only contain counts if the Tips tab was closed.
-
-## Daily collection
-
-Run the script on a private machine or in a private scheduled task. For example, on a machine set to UK time, add this to crontab with your own paths.
-
-    17 8 * * * cd /path/to/racing-post-tips && /path/to/venv/bin/python collect.py >> daily.log 2>&1
-
-The race date uses Europe/London. For Windows Task Scheduler use a daily trigger, the virtual environment's python.exe, argument collect.py and the checkout as the start directory. Use only where automated access is permitted. Access errors stop the run. No account cookies or subscription credentials are required or collected.
 
 ## Output
 
