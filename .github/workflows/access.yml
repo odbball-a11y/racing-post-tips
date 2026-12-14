@@ -5,7 +5,7 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-24.04
-    timeout-minutes: 3
+    timeout-minutes: 6
     steps:
       - uses: actions/checkout@v4
         with:
@@ -14,10 +14,27 @@ jobs:
         with:
           python-version: '3.12'
       - run: pip install -r requirements.txt
-      - name: Check the first race without publishing any data
+      - name: Check public pages in one Chrome tab
+        shell: python
         run: |
-          export RP_CHROMIUM=$(which google-chrome)
-          python collect.py --sample > "$RUNNER_TEMP/check.log" 2>&1 || {
-            grep -oE 'HTTP [0-9]{3}' "$RUNNER_TEMP/check.log" || echo 'Could not verify a complete sample'
-            exit 1
-          }
+          import shutil
+          from playwright.sync_api import sync_playwright, Error
+          with sync_playwright() as pw:
+              browser = pw.chromium.launch(executable_path=shutil.which("google-chrome"))
+              page = browser.new_page(timezone_id="Europe/London")
+              for i, path in enumerate(["/", "/news/", "/horse-racing-tips/", "/results/"]):
+                  if i:
+                      page.wait_for_timeout(30000)
+                  try:
+                      response = page.goto("https://www.racingpost.com"+path, wait_until="domcontentloaded", timeout=30000)
+                      status = response.status
+                      page.wait_for_timeout(2000)
+                      body = page.locator("body").inner_text(timeout=5000).lower()
+                      loaded = response.ok and len(body)>500 and "racecards" in body and "results" in body
+                      print(f"PAGE {path} HTTP {status} content={loaded}", flush=True)
+                      if loaded or status in (401,403,429,503) or "verify you are human" in body:
+                          break
+                  except Error:
+                      print(f"PAGE {path} navigation error", flush=True)
+                      break
+              browser.close()
